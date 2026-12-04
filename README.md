@@ -13,7 +13,7 @@ It is a single static file (`index.html`) with no build step, no dependencies an
 
 Replies and the host's latest plan are relayed through [ntfy.sh](https://ntfy.sh) (topic prefix `huddle-`) so results update live via server-sent events. If the relay is unreachable, reply links still work by hand.
 
-Features: ranked results, live updates, replace-by-name replies, all-day calendar export, light/dark theme, and mobile-friendly layout.
+Features: ranked results with a "Best" marker, live updates, replace-by-name replies, one-tap link copy, all-day calendar export, light/dark theme, accessible validation and a confirm dialog, and a mobile-friendly layout.
 
 ## Run it
 

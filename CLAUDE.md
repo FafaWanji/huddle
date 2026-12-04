@@ -19,6 +19,7 @@ Guidance for working on Huddle, a single-file scheduling poll app. See `README.m
 - Validation: `okInvite`, `okReply`, `pack`/`unpack`. Links come from untrusted people; only accept the exact expected shape.
 - Logic: `tally`, `merge` (replace by case-insensitive name), `runs`, `ics`.
 - Views: `onboarding`, `host`, `friend`, `results`, `route` (hash router: `#p=` invite, `#r=` reply).
+- Helpers: `fail(msg,id)` shows a validation error, sets `aria-invalid` and focuses the field; `ask()` is a promise-based `<dialog>` confirm (use instead of `confirm()`).
 - Sync: `publish` / `listen` over the ntfy.sh relay (`RELAY`), with SSE.
 
 ## Conventions
