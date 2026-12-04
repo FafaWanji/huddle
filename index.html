@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Huddle: find a date your friends can make</title>
+<!-- UI cleaned up following unslop by Damir Sokolovsky (https://heydamir.design/unslop), CC BY 4.0 -->
+<style>
+:root{--bg:#f7f6f4;--card:#fff;--ink:#1f1e1c;--sec:#55524d;--mut:#6f6b65;--line:rgba(31,30,28,.1);--ac:#b93a28;--tint:#fbebe8}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-variant-numeric:tabular-nums}
+header,main{max-width:560px;margin:0 auto;padding:0 16px}
+header{padding-top:16px;font:600 20px Georgia,serif}
+main{padding-top:24px;padding-bottom:48px}
+h1,h2{font-family:Georgia,"Palatino Linotype",serif;font-weight:400;line-height:1.25;overflow-wrap:anywhere}
+h1{font-size:28px;margin:0 0 8px}h2{font-size:20px;margin:0 0 8px}
+p{margin:0 0 16px;color:var(--sec)}
+section{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px;margin-top:16px}
+label{display:block;font-size:14px;color:var(--sec);margin-bottom:12px}
+input{display:block;width:100%;margin-top:4px;padding:8px 12px;font:inherit;color:var(--ink);border:1px solid rgba(31,30,28,.24);border-radius:8px;background:#fff}
+button{font:inherit;cursor:pointer;color:inherit}
+.btn{border:1px solid var(--ac);background:var(--ac);color:#fff;border-radius:8px;padding:12px 16px;font-weight:500;width:100%;margin-top:16px}
+.link{background:none;border:0;padding:8px 0;color:var(--sec);text-decoration:underline;margin-top:8px}
+:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
+.cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
+.cal b{font-weight:400;font-size:12px;color:var(--mut);text-align:center}
+.day{position:relative;min-height:68px;padding:8px 0;border:1px solid var(--line);border-radius:8px;background:#fff;display:flex;flex-direction:column;align-items:center}
+.day span{font-size:18px}
+.day small{font-size:11px;color:var(--mut);line-height:1.3}
+.day[aria-pressed=true]{background:var(--tint);border:2px solid var(--ac)}
+.day[aria-pressed=true] small{color:var(--ink)}
+.day svg{position:absolute;inset:-4px;width:calc(100% + 8px);height:calc(100% + 8px);pointer-events:none;fill:none;stroke:var(--ac);stroke-width:2;stroke-linecap:round}
+.day svg path{vector-effect:non-scaling-stroke}
+ul{list-style:none;padding:0;margin:0}
+li{display:flex;justify-content:space-between;gap:16px;padding:8px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
+li span{color:var(--mut);text-align:right}
+.err{color:var(--ac);margin:12px 0 0}
+.err:empty{display:none}
+#out{font-size:13px}
+</style>
+</head>
+<body>
+<header>Huddle</header>
+<main id="app"></main>
+<script>
+const N=14, KEY='huddle.poll', SEEN='huddle.onboarded';
+const $=s=>document.querySelector(s);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const store={get(k){try{return JSON.parse(localStorage.getItem(k))}catch{return null}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
+const iso=d=>[d.getFullYear(),d.getMonth()+1,d.getDate()].map(n=>String(n).padStart(2,'0')).join('-');
+const date=(start,i)=>{const [y,m,d]=start.split('-').map(Number);return new Date(y,m-1,d+i)};
+const fmt=(start,i)=>date(start,i).toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'});
+
+// Links are typed by anyone: accept only the exact shape we write.
+const str=(s,max)=>typeof s=='string'&&s.trim()&&s.length<=max;
+const days=a=>Array.isArray(a)&&a.length<=N&&a.every(i=>Number.isInteger(i)&&i>=0&&i<N);
+const okInvite=o=>!!(o&&str(o.id,40)&&str(o.t,80)&&str(o.h,40)&&/^\d{4}-\d\d-\d\d$/.test(o.s)&&days(o.d));
+const okReply=o=>!!(o&&str(o.id,40)&&str(o.n,40)&&days(o.d)&&o.d.length);
+const pack=o=>encodeURIComponent(JSON.stringify(o));
+const unpack=s=>{try{return JSON.parse(decodeURIComponent(s))}catch{return null}};
+const same=(a,b)=>a.trim().toLowerCase()==b.trim().toLowerCase();
+// A second reply under the same name replaces the first.
+const merge=(list,r)=>[...list.filter(x=>!same(x.n,r.n)),{n:r.n.trim(),d:[...new Set(r.d)]}];
+function tally(people){
+  const who=Array.from({length:N},(_,i)=>people.filter(p=>p.d.includes(i)).map(p=>p.n));
+  const top=Math.max(...who.map(w=>w.length));
+  return {who,best:top>1?who.flatMap((w,i)=>w.length==top?[i]:[]):[]};
+}
+
+const CIRCLE='<svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d="M62 5C30 0 3 18 4 52s24 45 49 44 44-18 43-48S78 6 42 8"/></svg>';
+function calendar(start,mine,people){
+  const t=people&&tally(people), blank=(date(start,0).getDay()+6)%7;
+  let h=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(d=>`<b>${d}</b>`).join('')+'<i></i>'.repeat(blank);
+  for(let i=0;i<N;i++){
+    const d=date(start,i), best=t&&t.best.includes(i), n=t?t.who[i].length:0, on=mine.includes(i);
+    const month=i==0||d.getDate()==1?d.toLocaleDateString('en-GB',{month:'short'}):'';
+    const note=n?`${n} free`:'';
+    h+=`<button type="button" class="day" data-i="${i}" aria-pressed="${on}" aria-label="${fmt(start,i)}${note?', '+note:''}${best?', best date':''}"><span>${d.getDate()}</span><small>${month}</small><small>${note}</small>${best?CIRCLE:''}</button>`;
+  }
+  return `<div class="cal">${h}</div>`;
+}
+function results(start,people){
+  const t=tally(people);
+  const head=t.best.length?`Best: ${t.best.map(i=>fmt(start,i)).join(' or ')}`:'No date works for two people yet';
+  return `<h2 aria-live="polite">${head}</h2><ul>${people.map(p=>`<li>${esc(p.n)}<span>${p.d.length?[...p.d].sort((a,b)=>a-b).map(i=>fmt(start,i)).join(', '):'no days picked'}</span></li>`).join('')}</ul>`;
+}
+async function share(url){
+  $('#out').innerHTML=`<label><span id="msg">Copy this link and send it in your group chat</span><input id="url" readonly></label>`;
+  $('#url').value=url;$('#url').select();
+  try{await navigator.clipboard.writeText(url);$('#msg').textContent='Link copied. Paste it in your group chat'}catch{}
+}
+const linkTo=(k,o)=>location.href.split('#')[0]+'#'+k+'='+pack(o);
+const fresh=()=>({id:Date.now().toString(36)+Math.random().toString(36).slice(2,8),t:'',h:'',s:iso(new Date()),d:[],r:[]});
+function toggle(arr,i){const k=arr.indexOf(i);k<0?arr.push(i):arr.splice(k,1)}
+// Re-render replaces the buttons, so put keyboard focus back on the tapped day.
+function onDays(fn){document.querySelectorAll('.day').forEach(b=>b.onclick=()=>{const i=+b.dataset.i;fn(i);$(`.day[data-i="${i}"]`).focus()})}
+
+function onboarding(step){
+  const [h,p]=[['Pick the days you can do','Name your plan and tap your free days in the next two weeks'],['Send one link','Friends tap their days without an account and send a reply link back. Open it to see the best date']][step];
+  $('#app').innerHTML=`<p>Step ${step+1} of 2</p><h1>${h}</h1><p>${p}</p><button class="btn" id="next">${step?'Start':'Next'}</button><button class="link" id="skip">Skip</button>`;
+  const done=()=>{store.set(SEEN,1);host()};
+  $('#next').onclick=()=>step?done():onboarding(1);
+  $('#skip').onclick=done;
+}
+
+function host(notice=''){
+  const q=store.get(KEY)||fresh();
+  const people=()=>[{n:q.h.trim()||'You',d:q.d},...q.r];
+  $('#app').innerHTML=`<h1>Find a date your friends can make</h1><p role="status">${esc(notice)}</p>
+  <section><label>What's the plan<input id="t" maxlength="80" placeholder="Anna's birthday dinner"></label><label>Your name<input id="h" maxlength="40" autocomplete="given-name"></label><p>Tap the days you can do</p><div id="cal"></div><p class="err" id="err" role="alert"></p><button class="btn" id="send">Copy invite link</button><div id="out"></div></section>
+  <section id="res"></section><button class="link" id="new">Start a new poll</button>`;
+  $('#t').value=q.t;$('#h').value=q.h;
+  const draw=()=>{
+    $('#cal').innerHTML=calendar(q.s,q.d,q.r.length?people():null);
+    $('#res').innerHTML=q.r.length?results(q.s,people()):'<h2>No replies yet</h2><p>When a friend sends a reply link, open it in this browser</p>';
+    onDays(i=>{toggle(q.d,i);store.set(KEY,q);$('#out').innerHTML='';draw()});
+  };
+  for(const k of ['t','h'])$('#'+k).oninput=e=>{q[k]=e.target.value;store.set(KEY,q);$('#out').innerHTML='';draw()};
+  $('#send').onclick=()=>{
+    const o={id:q.id,t:q.t.trim(),h:q.h.trim(),s:q.s,d:q.d};
+    const miss=!o.t?'Name your plan first':!o.h?'Add your name':!o.d.length?'Tap at least one day':'';
+    $('#err').textContent=miss;
+    if(!miss){store.set(KEY,q);share(linkTo('p',o))}
+  };
+  $('#new').onclick=()=>{if(confirm('Delete this poll and all replies?')){store.set(KEY,fresh());host()}};
+  draw();
+}
+
+function friend(p){
+  let name='', mine=[], done=false;
+  $('#app').innerHTML=`<h1>${esc(p.t)}</h1><p>${esc(p.h)} asks which days you can do. No account needed</p>
+  <section><label>Your name<input id="n" maxlength="40" autocomplete="given-name"></label><p>Tap the days you can do</p><div id="cal"></div><p class="err" id="err" role="alert"></p><button class="btn" id="send">Done</button><div id="out"></div></section><section id="res" hidden></section>`;
+  const people=()=>[{n:p.h,d:p.d},...(done?[{n:name.trim(),d:mine}]:[])];
+  const draw=()=>{
+    $('#cal').innerHTML=calendar(p.s,mine,people());
+    $('#res').hidden=!done;$('#res').innerHTML=done?results(p.s,people()):'';
+    onDays(i=>{toggle(mine,i);reset()});
+  };
+  const reset=()=>{done=false;$('#out').innerHTML='';draw()};
+  $('#n').oninput=e=>{name=e.target.value;reset()};
+  $('#send').onclick=()=>{
+    const miss=!name.trim()?'Add your name':same(name,p.h)?`${p.h} is the host. Use a different name`:!mine.length?'Tap at least one day':'';
+    $('#err').textContent=miss;
+    if(miss)return;
+    done=true;draw();
+    share(linkTo('r',{id:p.id,n:name.trim(),d:mine})).then(()=>$('#msg').textContent+=` so ${p.h} gets your days`);
+  };
+  draw();
+}
+
+function route(){
+  const m=location.hash.match(/^#([pr])=(.+)$/), o=m&&unpack(m[2]);
+  if(m&&m[1]=='p'&&okInvite(o))return friend(o);
+  let notice=m?'That link is broken or incomplete. Ask for it again':'';
+  if(m){
+    history.replaceState(null,'',location.pathname+location.search);
+    if(m[1]=='r'&&okReply(o)){
+      const q=store.get(KEY);
+      if(q&&q.id==o.id&&!same(o.n,q.h)){q.r=merge(q.r,o);store.set(KEY,q);notice=`Added ${o.n.trim()}'s days`}
+      else notice="This reply doesn't match the poll in this browser. Open it where you created the poll";
+    }
+  }
+  if(!m&&!store.get(SEEN)&&!store.get(KEY))return onboarding(0);
+  host(notice);
+}
+
+function selfTest(){
+  const check=(c,m)=>{if(!c)throw Error('self-test: '+m)};
+  const t=tally([{n:'A',d:[1,2]},{n:'B',d:[2,3]},{n:'C',d:[3]}]);
+  check(t.best.join()=='2,3','ties');
+  check(!tally([{n:'A',d:[1]}]).best.length,'one person is no match');
+  check(merge([{n:'Lena',d:[1]}],{n:' lena ',d:[2,2]}).map(x=>x.d.join()).join('|')=='2','replace by name');
+  check(!okReply({id:'x',n:'a',d:[99]})&&!okReply({id:'x',n:'',d:[1]})&&!okInvite(null),'reject bad links');
+  check(unpack(pack({n:'Zoë #&"'})).n=='Zoë #&"'&&unpack('%')===null,'round trip');
+  check(esc('<img onerror=1>').indexOf('<')<0,'escape');
+  return 'ok';
+}
+selfTest();
+addEventListener('hashchange',route);
+route();
+</script>
+</body>
+</html>
