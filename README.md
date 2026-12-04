@@ -4,6 +4,12 @@ Find a date your friends can make. Huddle is a tiny scheduling poll: pick the da
 
 It is a single static file (`index.html`) with no build step, no dependencies and no backend of your own.
 
+<p align="center">
+  <img src="docs/host-light.png" width="260" alt="Host view in light mode: plan form, day picker with best days marked">
+  <img src="docs/host-dark.png" width="260" alt="Host view in dark mode">
+  <img src="docs/friend-light.png" width="260" alt="Friend view: tap the days you can make">
+</p>
+
 ## How it works
 
 1. **Host** creates a poll (title, their name, start date) and marks the days they can make.
@@ -36,5 +42,7 @@ Then visit http://localhost:8000. Any static host (GitHub Pages, Netlify, etc.) 
 `selfTest()` runs on every page load and throws if a core function (tally, merge, link validation, escaping, ranges, `.ics`) regresses. Check the browser console.
 
 ## Credits
+
+Built with Claude Code at the Claude Code event in Berlin.
 
 UI cleaned up following [unslop](https://heydamir.design/unslop) by Damir Sokolovsky (CC BY 4.0). Theme tokens follow shadcn/ui (neutral).
