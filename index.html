@@ -119,21 +119,36 @@ async function share(url){
   try{await navigator.clipboard.writeText(url);$('#msg').textContent='Link copied. Paste it in your group chat'}catch{}
 }
 const linkTo=(k,o)=>location.href.split('#')[0]+'#'+k+'='+pack(o);
-const fresh=()=>({id:Date.now().toString(36)+Math.random().toString(36).slice(2,8),t:'',h:'',s:iso(new Date()),d:[],r:[]});
+const fresh=()=>({id:[...crypto.getRandomValues(new Uint8Array(12))].map(b=>b.toString(16).padStart(2,'0')).join(''),t:'',h:'',s:iso(new Date()),d:[],r:[]});
 function toggle(arr,i){const k=arr.indexOf(i);k<0?arr.push(i):arr.splice(k,1)}
 // Re-render replaces the buttons, so put keyboard focus back on the tapped day.
 function onDays(fn){document.querySelectorAll('.day').forEach(b=>b.onclick=()=>{const i=+b.dataset.i;fn(i);$(`.day[data-i="${i}"]`).focus()})}
 
 function onboarding(step){
-  const [h,p]=[['Pick the days you can do','Name your plan and tap your free days in the next two weeks'],['Send one link','Friends tap their days without an account and send a reply link back. Open it to see the best date']][step];
+  const [h,p]=[['Pick the days you can do','Name your plan and tap your free days in the next two weeks'],['Send one link','Friends tap their days without an account. Their replies appear on your page by themselves']][step];
   $('#app').innerHTML=`<div class="card"><div class="steps"><i class="on"></i><i class="${step?'on':''}"></i></div><h2>${h} <span class="tiny">step ${step+1} of 2</span></h2><p class="sub">${p}</p><div class="row"><button class="btn g" id="skip">Skip</button><span class="sp"></span><button class="btn" id="next">${step?'Start':'Next'}</button></div></div>`;
   const done=()=>{store.set(SEEN,1);host()};
   $('#next').onclick=()=>step?done():onboarding(1);
   $('#skip').onclick=done;
 }
 
+// Replies travel through the public ntfy.sh relay; the random poll id is the only secret.
+// shortcut: ntfy.sh keeps messages about 12 hours, move to a database if polls must wait longer.
+const RELAY='https://ntfy.sh/huddle-';
+let stream;
+function listen(q,onReply){
+  stream=new EventSource(RELAY+encodeURIComponent(q.id)+'/sse?since=all');
+  stream.onmessage=e=>{
+    let o;try{o=JSON.parse(JSON.parse(e.data).message)}catch{return}
+    if(!okReply(o)||o.id!=q.id||same(o.n,q.h))return;
+    const next=merge(q.r,o), key=r=>JSON.stringify(r.map(x=>[x.n,x.d]).sort());
+    if(key(next)!=key(q.r)){q.r=next;onReply(o.n.trim())}
+  };
+}
+
 function host(notice=''){
   const q=store.get(KEY)||fresh();
+  store.set(KEY,q);
   const people=()=>[{n:q.h.trim()||'You',d:q.d},...q.r];
   $('#app').innerHTML=`<div class="hero"><h1>Find a date your friends can make</h1><p>Tap your days. Send one link. Done.</p><p role="status">${esc(notice)}</p></div>
   <div class="card"><label>What's the plan<input type="text" id="t" maxlength="80" placeholder="Anna's birthday dinner"></label><label>Your name<input type="text" id="h" maxlength="40" autocomplete="given-name"></label><p class="sub" style="margin:0">Tap the days you can do</p><div id="cal"></div><div class="err" id="err" role="alert"></div><button class="btn wide" id="send">Copy invite link</button><div id="out"></div></div>
@@ -141,7 +156,7 @@ function host(notice=''){
   $('#t').value=q.t;$('#h').value=q.h;
   const draw=()=>{
     $('#cal').innerHTML=calendar(q.s,q.d,q.r.length?people():null);
-    $('#res').innerHTML=q.r.length?results(q.s,people()):'<h2>No replies yet</h2><p class="sub" style="margin:0">When a friend sends a reply link, open it in this browser</p>';
+    $('#res').innerHTML=q.r.length?results(q.s,people()):'<h2>No replies yet</h2><p class="sub" style="margin:0">Replies appear here by themselves. Open this page within 12 hours of a reply</p>';
     onDays(i=>{toggle(q.d,i);store.set(KEY,q);$('#out').innerHTML='';draw()});
   };
   for(const k of ['t','h'])$('#'+k).oninput=e=>{q[k]=e.target.value;store.set(KEY,q);$('#out').innerHTML='';draw()};
@@ -151,14 +166,16 @@ function host(notice=''){
     $('#err').textContent=miss;
     if(!miss){store.set(KEY,q);share(linkTo('p',o))}
   };
-  $('#new').onclick=()=>{if(confirm('Delete this poll and all replies?')){store.set(KEY,fresh());host()}};
+  $('#new').onclick=()=>{if(confirm('Delete this poll and all replies?')){stream.close();store.set(KEY,fresh());host()}};
   draw();
+  // A reload replays old messages, so only the final state is stored and shown.
+  listen(q,n=>{store.set(KEY,q);$('[role=status]').textContent=`${n} replied`;draw()});
 }
 
 function friend(p){
   let name='', mine=[], done=false;
   $('#app').innerHTML=`<div class="hero"><h1>${esc(p.t)}</h1><p>${esc(p.h)} asks which days you can do. No account needed</p></div>
-  <div class="card"><label>Your name<input type="text" id="n" maxlength="40" autocomplete="given-name"></label><p class="sub" style="margin:0">Tap the days you can do</p><div id="cal"></div><div class="err" id="err" role="alert"></div><button class="btn wide" id="send">Done</button><div id="out"></div></div><div class="card" id="res" hidden></div>`;
+  <div class="card"><label>Your name<input type="text" id="n" maxlength="40" autocomplete="given-name"></label><p class="sub" style="margin:0">Tap the days you can do</p><div id="cal"></div><div class="err" id="err" role="alert"></div><button class="btn wide" id="send">Done</button><div id="out" role="status"></div><p class="sub" style="margin:10px 0 0;font-size:12px">Your name and days are sent through the public service ntfy.sh</p></div><div class="card" id="res" hidden></div>`;
   const people=()=>[{n:p.h,d:p.d},...(done?[{n:name.trim(),d:mine}]:[])];
   const draw=()=>{
     $('#cal').innerHTML=calendar(p.s,mine,people());
@@ -166,18 +183,29 @@ function friend(p){
     onDays(i=>{toggle(mine,i);reset()});
   };
   const reset=()=>{done=false;$('#out').innerHTML='';draw()};
+  const send=async r=>{
+    $('#out').textContent='Sending your days';
+    try{
+      const res=await fetch(RELAY+encodeURIComponent(r.id),{method:'POST',body:JSON.stringify(r)});
+      if(!res.ok)throw 0;
+      $('#out').textContent=`Sent. ${p.h} can see your days now`;
+    }catch{
+      await share(linkTo('r',r));$('#msg').textContent+=`. Sending failed, so ${p.h} needs this link`;
+    }
+  };
   $('#n').oninput=e=>{name=e.target.value;reset()};
   $('#send').onclick=()=>{
     const miss=!name.trim()?'Add your name':same(name,p.h)?`${p.h} is the host. Use a different name`:!mine.length?'Tap at least one day':'';
     $('#err').textContent=miss;
     if(miss)return;
     done=true;draw();
-    share(linkTo('r',{id:p.id,n:name.trim(),d:mine})).then(()=>$('#msg').textContent+=` so ${p.h} gets your days`);
+    send({id:p.id,n:name.trim(),d:[...mine]});
   };
   draw();
 }
 
 function route(){
+  stream?.close();
   const m=location.hash.match(/^#([pr])=(.+)$/), o=m&&unpack(m[2]);
   if(m&&m[1]=='p'&&okInvite(o))return friend(o);
   let notice=m?'That link is broken or incomplete. Ask for it again':'';
