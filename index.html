@@ -188,11 +188,12 @@ function host(notice=''){
 function friend(p){
   let name='', mine=[], done=false;
   $('#app').innerHTML=`<div class="hero"><h1>${esc(p.t)}</h1><p>${esc(p.h)} asks which days you can do. No account needed</p></div>
-  <div class="card"><label>Your name<input type="text" id="n" maxlength="40" autocomplete="given-name"></label><p class="sub" style="margin:0">Tap the days you can do</p><div id="cal"></div><div class="err" id="err" role="alert"></div><button class="btn wide" id="send">Done</button><div id="out" role="status"></div><p class="sub" style="margin:10px 0 0;font-size:12px">Your name and days are sent through the public service ntfy.sh</p></div><div class="card" id="res" hidden></div>`;
-  const people=()=>[{n:p.h,d:p.d},...(done?[{n:name.trim(),d:mine}]:[])];
+  <div class="card"><label>Your name<input type="text" id="n" maxlength="40" autocomplete="given-name"></label><p class="sub" style="margin:0">Tap the days you can do</p><div id="cal"></div><div class="err" id="err" role="alert"></div><button class="btn wide" id="send">Done</button><div id="out" role="status"></div><p class="sub" style="margin:10px 0 0;font-size:12px">Everyone with this link can see your name and days. They are sent through the public service ntfy.sh</p></div><div class="card" id="res" hidden></div>`;
+  const others={id:p.id,h:p.h,r:[]};
+  const people=()=>[{n:p.h,d:p.d},...others.r.filter(x=>!(done&&same(x.n,name))),...(done?[{n:name.trim(),d:mine}]:[])];
   const draw=()=>{
     $('#cal').innerHTML=calendar(p.s,mine,people());
-    $('#res').hidden=!done;$('#res').innerHTML=done?results(p.s,people()):'';
+    const show=done||others.r.length>0;$('#res').hidden=!show;$('#res').innerHTML=show?results(p.s,people()):'';
     onDays(i=>{toggle(mine,i);reset()});
   };
   const reset=()=>{done=false;$('#out').innerHTML='';draw()};
@@ -215,6 +216,7 @@ function friend(p){
     send({id:p.id,n:name.trim(),d:[...mine]});
   };
   draw();
+  listen(others,draw);
 }
 
 function route(){
