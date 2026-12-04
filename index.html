@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Huddle - Plan anything with your friends</title>
+<title>Huddle: find a date your friends can make</title>
+<!-- UI cleaned up following unslop by Damir Sokolovsky (https://heydamir.design/unslop), CC BY 4.0 -->
 <style>
 :root{--ac:#ff5a5f;--ac2:#7c5cff;--ink:#1d1b2e;--mut:#7a7890;--bg:#faf7ff;--card:#fff;--line:#ece8f6;--ok:#12b886;--warn:#f59f00}
 *{box-sizing:border-box}
@@ -57,122 +58,155 @@ input[type=text],input[type=email],input[type=password],select,textarea{width:10
 .hero p{opacity:.92;margin:4px 0 14px}
 .hero .btn{background:#fff;color:var(--ac2);margin-right:6px}
 @media(max-width:620px){header{padding:8px 10px}.logo{margin-right:4px}nav a{padding:6px 8px;font-size:13px}main{padding:16px 12px 70px}h1{font-size:23px}.days{gap:3px}}
+main{max-width:640px}
+label{display:block;font-size:14px}
+button.day{padding:10px 0;color:inherit;min-width:0}button.day b{display:block;font-size:17px}button.day.sel{color:#fff}
+.wide{width:100%}.err:empty{display:none}h1,h2,.tgl{overflow-wrap:anywhere}
+:focus-visible{outline:2px solid var(--ac2);outline-offset:2px}
 </style>
 </head>
 <body>
-<header id="hd"></header>
+<header><span class="logo">huddle ✦</span><span class="sp"></span><span class="av" style="background:#ff5a5f" id="me" aria-hidden="true">🙂</span></header>
 <main id="app"></main>
-<div class="toast" id="toast"></div>
 <script>
-const COL=['#ff5a5f','#7c5cff','#12b886','#f59f00','#339af0','#e64980','#20c997','#845ef7','#fd7e14'];
-const FRIENDS=[['Lena','🦊'],['Marco','🍕'],['Priya','🌸'],['Jonas','🎸'],['Sofia','☀️'],['Tom','🐢'],['Aiko','🍜'],['Nils','🚲']];
-const CATS=['Dinner','Brunch','Birthday','Weekend trip','Day trip','Game night','Movie night','Picnic','Hike','Concert','Festival','Party','Study jam','Other'];
-const VIBES=['Chill','Wild','Cosy','Fancy','Outdoorsy','Foodie','Cultural','Sporty','Spontaneous','Low-key'];
-const PRIV=['Public','Friends of friends','Friends only','Invite only','Secret','Ghost mode'];
-const DRESS=['None','Casual','Smart casual','Cocktail','Themed','Black tie'];
-const BUDG=['€','€€','€€€','€€€€'];
-const NOTIFS=['New plan created','Plan edited','Plan cancelled','Someone joined','Someone left','Someone voted','Poll closed','Poll reminder','Vibe tag reacted','Emoji reacted','New chat message','Chat mention','Playlist song added','Playlist song removed','Expense added','Expense settled','Photo added','Photo comment','Streak at risk','Streak milestone','Friend birthday','Weekly digest','Daily digest','Product tips','Huddle news'];
-let S={v:'huddles',tab:'overview',step:0,menu:false,acct:false,
- d:{type:'',cover:'',vibes:[],priv:'',dress:'',budget:'',name:''},
- plans:[{id:1,name:"Anna's birthday dinner",type:'Birthday',members:['Lena','Marco','Priya','Jonas','Sofia','Tom','Aiko','Nils'],views:'Huddle: Friday Crew'},
-        {id:2,name:'Lake weekend',type:'Weekend trip',members:['Lena','Tom','Nils'],views:'Huddle: Friday Crew'}],
- cur:1,notifs:NOTIFS.map(n=>true),notifCount:3,qp:{mine:[],friends:{Lena:[2,3,5],Marco:[3,5],Priya:[3],Jonas:[1,3,5,6],Sofia:[5,6]},friend:false,name:'',sent:false},
- invite:{stage:0},chat:[['Lena','are we doing this or not'],['Marco','date??'],['Priya','I can do the 12th or the 19th, maybe'],['Jonas','🔥']],
- songs:['Dancing Queen (disputed)','Mr. Brightside'],exp:[],streak:2,ai:'',poll:{date:{},place:{},rank:[],emoji:{},vibe:{},budget:null},ver:{n:0,err:''}};
+const N=14, KEY='huddle.poll', SEEN='huddle.onboarded';
 const $=s=>document.querySelector(s);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
-const av=(n,s)=>{const f=FRIENDS.find(x=>x[0]==n);const i=Math.max(0,FRIENDS.findIndex(x=>x[0]==n));return `<span class="av ${s||''}" style="background:${COL[i%9]}" title="${esc(n)}">${f?f[1]:esc([...n][0])}</span>`};
-function toast(t){const e=document.createElement('div');e.textContent=t;$('#toast').appendChild(e);setTimeout(()=>e.remove(),4200)}
-function go(v,t){S.v=v;S.menu=false;if(t)S.tab=t;if(v=='wizard'){S.step=0}R();scrollTo(0,0)}
-function storm(){const m=['Lena reacted 🔥 to your vibe tag','Marco joined "Lake weekend"','Priya voted in the Budget poll','Jonas added a song to the playlist','Your friendship streak with Tom is at risk! 🔥','Sofia commented on a photo (there are no photos)','Weekly digest: 4 things you might have missed','New: Huddle Pro Insights™ is here'];m.forEach((x,i)=>setTimeout(()=>{toast(x);S.notifCount++;hd()},i*450))}
-function hd(){const n=[['huddles','Huddles'],['plans','Plans'],['events','Events'],['hangouts','Hangouts']];
-$('#hd').innerHTML=`<span class="logo" onclick="go('huddles')">huddle ✦</span><nav>${n.map(a=>`<a class="${S.v==a[0]?'on':''}" onclick="go('${a[0]}')">${a[1]}</a>`).join('')}</nav><span class="sp"></span>
-<button class="btn sm" onclick="go('wizard')">+ New</button><button class="btn sm p2" onclick="go('wizard')">Create plan</button>
-<button class="bell" onclick="go('notifs')">🔔<b>${S.notifCount}</b></button><span onclick="S.menu=!S.menu;R()" style="cursor:pointer">${av('You'.replace('You','Amin'),'')}</span>
-${S.menu?`<div class="menu"><a onclick="go('profile')">👤 My profile</a><a onclick="go('notifs')">🔔 Notifications</a><a onclick="go('settings')">⚙️ Settings</a><a onclick="go('more')">🧰 Labs &amp; extras</a><a onclick="go('help')">❓ Help centre</a><a onclick="S.menu=false;R()">Close</a></div>`:''}`}
-function planCard(p){return `<div class="card" style="cursor:pointer" onclick="S.cur=${p.id};go('plan','overview')"><div class="row"><b>${esc(p.name)}</b><span class="tag">${p.type}</span></div><div class="row" style="margin:8px 0">${p.members.slice(0,5).map(m=>av(m,'s')).join('')}${p.members.length>5?`<span class="sub" style="margin:0">+${p.members.length-5}</span>`:''}</div><div class="sub" style="margin:0">Date: not decided · Place: not decided</div></div>`}
-function V_huddles(){return `<div class="hero"><h1>Orchestrate social energy.</h1><p>Huddle is the all-in-one social coordination layer for your people, moments and vibes.</p><button class="btn" onclick="go('wizard')">Start a Huddle</button><button class="btn" onclick="go('wizard')">Plan an Event</button><button class="btn" onclick="go('wizard')">Create a Hangout</button><button class="btn" onclick="go('quick')">Find a date</button></div>
-<h2>Your Huddles</h2><p class="sub">A Huddle is a group of friends. Inside a Huddle you make Plans. Plans can become Events.</p>
-<div class="grid"><div class="card"><h3>🍻 Friday Crew</h3><p class="sub">8 members · 2 plans</p><button class="btn sm g" onclick="go('plans')">Open plans</button></div>
-<div class="card"><h3>🏠 Flat 4B</h3><p class="sub">4 members · 0 plans</p><div class="empty">Nothing here yet.</div></div>
-<div class="card"><h3>🎓 Uni people</h3><p class="sub">0 members</p><div class="empty">No data.</div></div></div>`}
-function V_plans(){return `<h1>Plans</h1><p class="sub">Everything your Huddles are cooking up.</p>${S.plans.map(planCard).join('')}<div class="row"><button class="btn" onclick="go('wizard')">Create new plan</button><button class="btn o" onclick="go('wizard')">Add event</button></div>`}
-function V_events(){return `<h1>Events</h1><p class="sub">Plans that are happening (or could be).</p><div class="grid">${S.plans.map(planCard).join('')}</div><div class="card"><h3>📆 Calendar sync</h3><p class="sub">Connect your calendar to see events here.</p><button class="btn sm" onclick="toast('Calendar connected ✓')">Connect calendar</button></div>`}
-function V_hangouts(){return `<h1>Hangouts</h1><p class="sub">Casual meetups.</p><div class="empty">Nothing here yet.<br><br><button class="btn" onclick="go('wizard')">Create Hangout</button></div>`}
-const WZ=['Plan type','Cover image','Vibe tags','Privacy level','Dress code','Budget tier'];
-function V_wizard(){const d=S.d,s=S.step;let b='';
-if(s==0)b=`<p class="sub">What kind of plan is this?</p>${CATS.map(c=>`<span class="chip ${d.type==c?'sel':''}" onclick="S.d.type='${c}';R()">${c}</span>`).join('')}<br><br><input type="text" placeholder="Plan name" value="${esc(d.name)}" oninput="S.d.name=this.value">`;
-if(s==1)b=`<p class="sub">Choose a cover.</p><div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(120px,1fr))">${['🌅','🌃','🏖️','🍷','🎉','🏔️','🎲','🌿'].map(c=>`<div class="card chip ${d.cover==c?'sel':''}" style="font-size:44px;text-align:center;margin:0" onclick="S.d.cover='${c}';R()">${c}</div>`).join('')}</div>`;
-if(s==2)b=`<p class="sub">Pick the vibes.</p>${VIBES.map(c=>`<span class="chip ${d.vibes.includes(c)?'sel':''}" onclick="tv('${c}')">${c}</span>`).join('')}`;
-if(s==3)b=`<p class="sub">Who can see this plan?</p>${PRIV.map(c=>`<span class="chip ${d.priv==c?'sel':''}" onclick="S.d.priv='${c}';R()">${c}</span>`).join('')}`;
-if(s==4)b=`<p class="sub">Is there a dress code?</p>${DRESS.map(c=>`<span class="chip ${d.dress==c?'sel':''}" onclick="S.d.dress='${c}';R()">${c}</span>`).join('')}`;
-if(s==5)b=`<p class="sub">Budget tier per person.</p>${BUDG.map(c=>`<span class="chip ${d.budget==c?'sel':''}" onclick="S.d.budget='${c}';R()">${c}</span>`).join('')}`;
-return `<div class="card"><div class="steps">${WZ.map((_,i)=>`<i class="${i<=s?'on':''}"></i>`).join('')}</div><h2>${WZ[s]} <span class="tiny">step ${s+1} of 6</span></h2>${b}${S.wErr?`<div class="err">${S.wErr}</div>`:''}
-<div class="row" style="margin-top:18px"><button class="btn g" onclick="S.step=Math.max(0,S.step-1);S.wErr='';R()">Back</button><span class="sp"></span><button class="btn o" onclick="toast('Draft saved (somewhere)')">Save draft</button><button class="btn" onclick="wnext()">${s==5?'Finish':'Next'}</button></div></div>`}
-function tv(c){const a=S.d.vibes;a.includes(c)?a.splice(a.indexOf(c),1):a.push(c);R()}
-function wnext(){const d=S.d,s=S.step;const need=[d.type,d.cover,d.vibes.length,d.priv,d.dress,d.budget][s];
-if(!need){S.wErr=['You forgot to choose a plan type.','You have to pick a cover. It is not optional.','You must pick at least one vibe. Please read the instructions.','Invalid selection. Choose a privacy level.','You skipped the dress code.','You did not select a budget.'][s];R();return}
-S.wErr='';if(s<5){S.step++;R();return}
-const id=Math.max(...S.plans.map(p=>p.id))+1;S.plans.push({id,name:d.name||'Untitled plan',type:d.type,budget:d.budget,members:['Amin'],views:''});S.cur=id;S.d={type:'',cover:'',vibes:[],priv:'',dress:'',budget:'',name:''};toast('Plan created! Now invite your friends.');go('plan','overview')}
-function V_plan(){const p=S.plans.find(x=>x.id==S.cur)||S.plans[0];const T=[['overview','Overview'],['polls','Polls'],['invite','Invite'],['chat','Chat'],['playlist','Playlist'],['split','Split'],['album','Album'],['streaks','Streaks'],['ai','✨ AI']];
-const t=S.tab,f={overview:T_over,polls:T_polls,invite:T_inv,chat:T_chat,playlist:T_pl,split:T_split,album:T_album,streaks:T_str,ai:T_ai}[t];
-return `<h1>${esc(p.name)}</h1><p class="sub">${p.type} · ${p.members.length} going-ish · ${p.views}</p><div class="tabs">${T.map(a=>`<a class="${t==a[0]?'on':''}" onclick="S.tab='${a[0]}';R()">${a[1]}</a>`).join('')}</div>${f(p)}`}
-function T_over(p){return `<div class="card"><h3>Status</h3><p>Date: <b>TBD</b> · Place: <b>TBD</b> · Budget: <b>${p.budget||'€€'}</b></p><div class="row"><button class="btn" onclick="S.tab='polls';R()">Add poll</button><button class="btn p2" onclick="S.tab='invite';R()">Invite friends</button><button class="btn o" onclick="toast('Synced ✓')">Sync to calendar</button><button class="btn g" onclick="storm()">Boost engagement</button></div></div>
-<div class="card"><h3>Members</h3><div class="row">${p.members.map(m=>av(m)).join('')}</div><p class="sub" style="margin-top:8px">3 of 8 have confirmed their account. 5 pending.</p></div>`}
-function T_polls(){const P=S.poll;
-const dates=['Fri 11 Dec','Sat 12 Dec','Fri 18 Dec','Sat 19 Dec'],places=['Trattoria Sole','Burger Barn','Anna\'s flat'];
-const dv=[3,1,2,1].map((n,i)=>n+(P.date.me==dates[i]?1:0)),sum=dv.reduce((a,b)=>a+b);
-const pct=i=>Math.round(dv[i]/sum*100);
-return `<div class="card"><h3>📅 Date poll</h3>${dates.map(d=>`<div class="row"><label style="width:110px"><input type="radio" name="dp" ${P.date.me==d?'checked':''} onclick="S.poll.date.me='${d}';R()"> ${d}</label><div class="bar" style="flex:1"><i style="width:${pct(dates.indexOf(d))}%"></i></div><span class="tiny">${pct(dates.indexOf(d))}%</span></div>`).join('')}</div>
-<div class="card"><h3>📍 Place poll</h3>${places.map((d,i)=>`<span class="chip ${P.place.me==d?'sel':''}" onclick="S.poll.place.me=\`${d.replace("'","\\'")}\`;R()">${d} <b>${[3,2,3][i]+(P.place.me==d?1:0)}</b></span>`).join('')}</div>
-<div class="card"><h3>🥇 Ranked choice</h3><p class="sub">Drag to rank. (Drag not available on this device. Tap in order.)</p>${['Italian','Burgers','Home cooking'].map(x=>`<button class="btn sm g" onclick="S.poll.rank.push('${x}');R()">${x}</button> `).join('')}<p>Your ranking: ${P.rank.join(' › ')||'-'}</p><button class="btn sm" onclick="S.poll.rank=[];R()">Reset</button></div>
-<div class="card"><h3>😎 Emoji vote</h3>${['👍','👎','🤷','🔥','😴'].map(e=>`<button class="btn sm g" onclick="S.poll.emoji.me='${e}';R()" style="font-size:20px;${P.emoji.me==e?'outline:2px solid var(--ac2)':''}">${e}</button> `).join('')}<p class="sub">Is Friday ok? 12 reactions: 5 🔥, 4 🤷, 3 😴</p></div>
-<div class="card"><h3>✨ Vibe check</h3><p class="sub">Rate the energy: ${P.vibe.me||5}/10</p><input type="range" min="1" max="10" value="${P.vibe.me||5}" onchange="S.poll.vibe.me=this.value;R()" style="width:100%"><span class="tiny">Average vibe: 6.4 ± 2.1</span></div>
-<div class="card"><h3>💶 Budget poll</h3><select onchange="S.poll.budget=this.value"><option>Select…</option>${BUDG.map(b=>`<option ${P.budget==b?'selected':''}>${b}</option>`).join('')}</select><button class="btn sm p2" onclick="toast('Vote cast!')">Submit vote</button><button class="btn sm o" onclick="toast('Vote cast!')">Vote</button></div>`}
-function T_inv(){const i=S.invite;
-if(i.stage==0)return `<div class="card"><h3>Invite your friends</h3><p class="sub">Share this link: <b>huddle.example/j/x7Qp2</b></p><div class="row"><button class="btn" onclick="toast('Link copied')">Copy link</button><button class="btn p2" onclick="toast('Opening your contacts…')">Import contacts</button><button class="btn o" onclick="toast('QR generated')">Show QR</button></div><p class="tiny" style="margin-top:12px">Invitees need to create a free Huddle account and verify their email before they can view or vote on plans.</p><hr style="border:0;border-top:1px solid var(--line);margin:14px 0"><button class="btn sm g" onclick="S.invite.stage=1;R()">See what your friend sees</button></div>`;
-if(i.stage==1)return `<div class="card" style="max-width:420px"><h3>🎉 Amin invited you to a plan!</h3><p class="sub">Create your account to see it.</p><input type="text" placeholder="Full name"><input type="email" id="em" placeholder="Email"><input type="password" placeholder="Password (12+ chars, 1 symbol, 1 emoji)"><label class="tiny"><input type="checkbox"> I agree to the Terms, Privacy Policy and Social Energy Charter</label><br><button class="btn" style="width:100%;margin-top:10px" onclick="vm()">Sign up</button>${S.ver.err?`<div class="err">${S.ver.err}</div>`:''}</div>`;
-return `<div class="card" style="max-width:420px"><h3>📬 Check your inbox</h3><p class="sub">We sent a 6-digit code. (Demo code: 482913)</p><input type="text" id="cd" placeholder="Code"><button class="btn" onclick="vc()">Verify</button>${S.ver.err?`<div class="err">${S.ver.err}</div>`:''}<p class="tiny">Didn't get it? Check spam. Resend available in 60 s.</p></div>`}
-function vm(){const e=$('#em').value;if(!/^\S+@\S+\.\S+$/.test(e)){S.ver.err='Invalid email. You entered it wrong.';R();return}S.ver.err='';S.invite.stage=2;R()}
-function vc(){if($('#cd').value!='482913'){S.ver.err='Wrong code. You must have mistyped it. Try again.';R();return}S.invite.stage=0;S.ver.err='';toast('Verified! You can now vote. (Finally.)');S.tab='polls';R()}
-function T_chat(){return `<div class="card">${S.chat.map(m=>`<div class="msg ${m[0]=='Me'?'me':''}"><b>${esc(m[0])}</b> ${esc(m[1])}</div>`).join('')}<div class="row" style="margin-top:8px"><input type="text" id="ci" placeholder="Message the plan chat…" style="margin:0;flex:1" onkeydown="if(event.key=='Enter')this.nextElementSibling.click()"><button class="btn sm" onclick="const v=$('#ci').value;if(v){S.chat.push(['Me',v]);R();$('#ci').focus()}">Send</button></div><p class="tiny">Tip: your friends are probably still using the other chat.</p></div>`}
-function T_pl(){return `<div class="card"><h3>🎵 Shared playlist</h3>${S.songs.map(s=>`<div class="tgl">${s}<span>▶️</span></div>`).join('')}<button class="btn sm" onclick="S.songs.push('Song #'+(S.songs.length+1));R()">Add song</button></div>`}
-function T_split(){return `<div class="card"><h3>💸 Split expenses</h3>${S.exp.length?S.exp.map(e=>`<div class="tgl">${e}</div>`).join(''):'<div class="empty">No expenses.</div>'}<button class="btn sm" onclick="S.exp.push('Dinner € '+(20+S.exp.length*13)+' - split 8 ways');R()">Add expense</button></div>`}
-function T_album(){return `<div class="card"><h3>📷 Photo album</h3><div class="empty">Empty.</div><button class="btn sm" onclick="toast('Upload failed: unsupported file. Please try a supported file.')">Upload</button></div>`}
-function T_str(){return `<div class="card"><h3>🔥 Friendship streaks</h3><p style="font-size:34px;margin:6px 0">${S.streak} weeks</p><p class="sub">Keep planning together to keep your streak alive. Tom is waiting.</p><button class="btn sm" onclick="S.streak++;R()">Nudge Tom</button></div>`}
-function T_ai(){return `<div class="card"><h3>✨ Plan your perfect night</h3><p class="sub">Tell our AI your vibe and we'll orchestrate the evening.</p><input type="text" id="aiq" placeholder="e.g. chill but also wild, 8 people, €€"><button class="btn" onclick="S.ai=$('#aiq').value;R()">Generate</button>${S.ai?`<div class="card" style="background:#f6f2ff;margin-top:10px"><b>Your perfect night</b><p>18:00 Sunset mindfulness aperitivo<br>20:00 Immersive dining journey<br>23:00 Silent disco (optional)<br><span class="tiny">Based on: "${S.ai.replace(/</g,'&lt;')}"</span></p></div>`:''}</div>`}
-function V_notifs(){return `<h1>Notifications</h1><div class="row"><button class="btn sm" onclick="storm()">Simulate a busy day</button><button class="btn sm g" onclick="go('settings')">Settings</button></div><br><div class="card">${['Lena reacted 🔥 to your vibe tag','Marco joined "Lake weekend"','Priya voted in the Budget poll','Your friendship streak is at risk','Weekly digest is ready'].map(x=>`<div class="tgl">${x}<span class="tiny">now</span></div>`).join('')}<div class="tgl"><i>+ ${S.notifCount} more</i></div></div>`}
-function V_settings(){return `<h1>Notification settings</h1><p class="sub">Choose how Huddle keeps you in the loop. ${S.notifs.filter(x=>x).length} of 25 on.</p><div class="card">${NOTIFS.map((n,i)=>`<div class="tgl">${n}<input type="checkbox" ${S.notifs[i]?'checked':''} onchange="S.notifs[${i}]=this.checked;R()"></div>`).join('')}</div>`}
-function V_profile(){return `<h1>Amin</h1><p class="sub">No bio yet.</p><div class="empty">You haven't added anything to your profile.</div>`}
-function V_help(){return `<h1>Help centre</h1><div class="card"><h3>How do I vote?</h3><p>Create an account, verify your email, accept the invite, open the plan, open Polls, choose the poll type that applies to you.</p></div><div class="card"><h3>What's the difference between Huddles, Plans, Events and Hangouts?</h3><p>It depends.</p></div>`}
-function V_more(){return `<h1>Labs &amp; extras</h1><p class="sub">Experimental stuff and old things.</p><div class="grid"><div class="card"><h3>🧪 Huddle Labs</h3><p class="sub">Coming soon</p></div><div class="card"><h3>🗄️ Archive</h3><p class="sub">Retired features</p><a class="tag" onclick="go('archive')" style="cursor:pointer">Open archive →</a></div><div class="card"><h3>🧾 Export data</h3><p class="sub">Not available yet</p></div></div>`}
-function V_archive(){return `<h1>Archive</h1><p class="sub">Features we replaced with better ones.</p><div class="card"><div class="tgl">Old plan templates <span class="tiny">2023</span></div><div class="tgl">Group avatars v1 <span class="tiny">2023</span></div><div class="tgl"><a style="cursor:pointer;color:var(--ac2)" onclick="go('quick')">Quick poll (legacy)</a><span class="tiny">2022</span></div></div>`}
-function V_quick(){const q=S.qp,days=[];for(let i=1;i<=14;i++)days.push(i);const nm=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
-const all=Object.assign({},q.invite?{}:q.friends),hd=q.invite||q.mine,sel=q.friend?q.fm:q.mine;
-if(hd.length)all.Amin=hd;if(q.friend&&q.sent)all[q.name.trim()]=q.fm;
-const cnt=d=>Object.values(all).filter(a=>a.includes(d)).length,best=Math.max(...days.map(cnt));
-const grid=()=>`<div class="days">${days.map(d=>`<div class="day ${sel.includes(d)?'sel':''} ${q.sent&&cnt(d)==best&&best>0?'best':''}" onclick="qt(${d})">${nm[d%7]}<b style="font-size:17px">${d+7}</b><small>Dec</small></div>`).join('')}</div>`;
-const res=`<h3>Who can make it</h3>${days.filter(d=>cnt(d)>0).sort((a,b)=>cnt(b)-cnt(a)).map(d=>`<div class="row" style="margin:6px 0"><b style="width:60px">${nm[d%7]} ${d+7}</b><span>${cnt(d)} ✓</span> ${Object.keys(all).filter(n=>all[n].includes(d)).map(n=>av(n,'s')).join('')} <span class="tiny">${esc(Object.keys(all).filter(n=>all[n].includes(d)).join(', '))}</span></div>`).join('')}`;
-const bd=days.filter(d=>cnt(d)==best&&best>0).map(d=>nm[d%7]+' '+(d+7)+' Dec');
-if(q.friend)return `<div class="card" style="max-width:520px;margin:auto"><p class="tiny">Friend view - no account needed</p><h2>Anna's birthday dinner</h2><p class="sub">Amin asks: which days work for you? Tap them. Green days are yours.</p><input type="text" placeholder="Your name" value="${esc(q.name)}" oninput="S.qp.name=this.value">${grid()}<button class="btn" style="width:100%" onclick="qs()">Done</button>${q.err?`<div class="err">${esc(q.err)}</div>`:''}${q.sent&&q.invite?`<p style="margin:12px 0 0">Send this reply link to Amin:</p><input type="text" id="ql" readonly value="${esc(link('r',{n:q.name.trim(),d:q.fm}))}"><button class="btn g" onclick="copy()">Copy reply link</button>`:''}</div>${q.sent?`<div class="card" style="max-width:520px;margin:14px auto"><h2>🎯 Best: ${bd.join(' / ')}</h2>${res}${q.invite?'':`<button class="btn g sm" onclick="S.qp.friend=false;S.qp.sent=false;S.qp.err='';R()">Back to host view</button>`}</div>`:''}`;
-return `<h1>Quick poll</h1><p class="sub">Tap the days that work for you. Send the link. Done.</p><div class="card">${grid()}<div class="row"><input type="text" id="ql" readonly value="${esc(link('q',q.mine))}" style="flex:1;margin:0"><button class="btn" onclick="copy()">Copy link</button><button class="btn g" onclick="S.qp.friend=true;S.qp.sent=false;S.qp.fm=[];S.qp.name='';R()">Preview as a friend</button></div></div>
-<div class="card">${bd.length?`<h2>🎯 Best so far: ${bd.join(' / ')}</h2>`:''}${res||'<p class="sub">Tap some days to start.</p>'}</div>`}
-function qt(d){const q=S.qp;const a=q.friend?q.fm:q.mine;a.includes(d)?a.splice(a.indexOf(d),1):a.push(d);if(q.friend)q.sent=false;save();R()}
-// Poll links: #q=host days, #r=a friend's reply. Anyone can type one, so check the shape.
-const link=(k,o)=>location.href.split('#')[0]+'#'+k+'='+encodeURIComponent(JSON.stringify(o));
-const okDays=a=>Array.isArray(a)&&a.length<=14&&a.every(d=>Number.isInteger(d)&&d>=1&&d<=14);
-const okName=n=>typeof n=='string'&&n.trim()&&n.length<=40&&!['amin','__proto__'].includes(n.trim().toLowerCase());
-function save(){const {mine,friends,real}=S.qp;try{localStorage.setItem('huddle.qp',JSON.stringify({mine,friends,real}))}catch{}}
-async function copy(){const e=$('#ql');e.select();try{await navigator.clipboard.writeText(e.value);toast('Link copied')}catch{toast('Press Ctrl+C or long-press to copy the selected link')}}
-function route(){const m=location.hash.match(/^#([qr])=(.+)$/);if(!m)return;let o;try{o=JSON.parse(decodeURIComponent(m[2]))}catch{}
-const q=S.qp;
-if(m[1]=='q'&&okDays(o)){Object.assign(q,{invite:o,friend:true,sent:false,fm:[],name:''});S.v='quick';return R()}
-history.replaceState(null,'',location.pathname+location.search);Object.assign(q,{invite:null,friend:false,sent:false});S.v='quick';
-if(m[1]=='r'&&o&&okName(o.n)&&okDays(o.d)){if(!q.real){q.friends={};q.real=true}q.friends[o.n.trim()]=o.d;save();R();toast(o.n.trim()+' replied')}else{R();toast('That link is broken. Ask for it again.')}}
-function qs(){const q=S.qp;if(!q.name.trim()){q.err='Name is required.';R();return}if(!okName(q.name)){q.err='Please use a different name.';R();return}if(!q.fm.length){q.err='Pick at least one day.';R();return}q.err='';q.sent=true;R();toast(q.invite?'Now send your reply link to Amin.':'Preview done. Nothing was sent.')}
-function R(){hd();$('#app').innerHTML=({huddles:V_huddles,plans:V_plans,events:V_events,hangouts:V_hangouts,wizard:V_wizard,plan:V_plan,notifs:V_notifs,settings:V_settings,profile:V_profile,help:V_help,more:V_more,archive:V_archive,quick:V_quick})[S.v]()}
-S.qp.fm=[];try{const v=JSON.parse(localStorage.getItem('huddle.qp'));if(v&&okDays(v.mine))Object.assign(S.qp,v)}catch{}
-addEventListener('hashchange',route);R();route();setTimeout(()=>{toast('Lena reacted 🔥 to your vibe tag');S.notifCount++;hd()},2500);
+const store={get(k){try{return JSON.parse(localStorage.getItem(k))}catch{return null}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
+const iso=d=>[d.getFullYear(),d.getMonth()+1,d.getDate()].map(n=>String(n).padStart(2,'0')).join('-');
+const date=(start,i)=>{const [y,m,d]=start.split('-').map(Number);return new Date(y,m-1,d+i)};
+const fmt=(start,i)=>date(start,i).toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'});
+
+// Links are typed by anyone: accept only the exact shape we write.
+const str=(s,max)=>typeof s=='string'&&s.trim()&&s.length<=max;
+const days=a=>Array.isArray(a)&&a.length<=N&&a.every(i=>Number.isInteger(i)&&i>=0&&i<N);
+const okInvite=o=>!!(o&&str(o.id,40)&&str(o.t,80)&&str(o.h,40)&&/^\d{4}-\d\d-\d\d$/.test(o.s)&&days(o.d));
+const okReply=o=>!!(o&&str(o.id,40)&&str(o.n,40)&&days(o.d)&&o.d.length);
+const pack=o=>encodeURIComponent(JSON.stringify(o));
+const unpack=s=>{try{return JSON.parse(decodeURIComponent(s))}catch{return null}};
+const same=(a,b)=>a.trim().toLowerCase()==b.trim().toLowerCase();
+// A second reply under the same name replaces the first.
+const merge=(list,r)=>[...list.filter(x=>!same(x.n,r.n)),{n:r.n.trim(),d:[...new Set(r.d)]}];
+function tally(people){
+  const who=Array.from({length:N},(_,i)=>people.filter(p=>p.d.includes(i)).map(p=>p.n));
+  const top=Math.max(...who.map(w=>w.length));
+  return {who,best:top>1?who.flatMap((w,i)=>w.length==top?[i]:[]):[]};
+}
+
+function calendar(start,mine,people){
+  const t=people&&tally(people);
+  let h='';
+  for(let i=0;i<N;i++){
+    const d=date(start,i), best=t&&t.best.includes(i), n=t?t.who[i].length:0;
+    const part=o=>d.toLocaleDateString('en-GB',o);
+    const note=n?`${n} free`:'';
+    h+=`<button type="button" class="day${mine.includes(i)?' sel':''}${best?' best':''}" data-i="${i}" aria-pressed="${mine.includes(i)}" aria-label="${fmt(start,i)}${note?', '+note:''}${best?', best date':''}">${part({weekday:'short'})}<b>${d.getDate()}</b><small>${part({month:'short'})}</small><small>${note}</small></button>`;
+  }
+  return `<div class="days">${h}</div>`;
+}
+// The original app's friends keep their emoji; everyone else gets an initial.
+const FACES={lena:'🦊',marco:'🍕',priya:'🌸',jonas:'🎸',sofia:'☀️',tom:'🐢',aiko:'🍜',nils:'🚲'};
+const COL=['#ff5a5f','#7c5cff','#12b886','#f59f00','#339af0','#e64980','#20c997','#845ef7','#fd7e14'];
+const avatar=(n,i)=>`<span class="av s" style="background:${COL[i%9]}" aria-hidden="true">${esc(FACES[n.trim().toLowerCase()]||[...n.trim()][0].toUpperCase())}</span>`;
+function results(start,people){
+  const t=tally(people);
+  const head=t.best.length?`🎯 Best so far: ${t.best.map(i=>fmt(start,i)).join(' / ')}`:'No date works for two people yet';
+  return `<h2 aria-live="polite">${head}</h2><h3>Who can make it</h3>${people.map((p,i)=>`<div class="tgl"><span class="row">${avatar(p.n,i)}${esc(p.n)}</span><span class="sub" style="margin:0;text-align:right">${p.d.length?[...p.d].sort((a,b)=>a-b).map(i=>fmt(start,i)).join(', '):'no days picked'}</span></div>`).join('')}`;
+}
+async function share(url){
+  $('#out').innerHTML=`<label style="margin-top:10px"><span id="msg">Copy this link and send it in your group chat</span><input type="text" id="url" readonly></label>`;
+  $('#url').value=url;$('#url').select();
+  try{await navigator.clipboard.writeText(url);$('#msg').textContent='Link copied. Paste it in your group chat'}catch{}
+}
+const linkTo=(k,o)=>location.href.split('#')[0]+'#'+k+'='+pack(o);
+const fresh=()=>({id:Date.now().toString(36)+Math.random().toString(36).slice(2,8),t:'',h:'',s:iso(new Date()),d:[],r:[]});
+function toggle(arr,i){const k=arr.indexOf(i);k<0?arr.push(i):arr.splice(k,1)}
+// Re-render replaces the buttons, so put keyboard focus back on the tapped day.
+function onDays(fn){document.querySelectorAll('.day').forEach(b=>b.onclick=()=>{const i=+b.dataset.i;fn(i);$(`.day[data-i="${i}"]`).focus()})}
+
+function onboarding(step){
+  const [h,p]=[['Pick the days you can do','Name your plan and tap your free days in the next two weeks'],['Send one link','Friends tap their days without an account and send a reply link back. Open it to see the best date']][step];
+  $('#app').innerHTML=`<div class="card"><div class="steps"><i class="on"></i><i class="${step?'on':''}"></i></div><h2>${h} <span class="tiny">step ${step+1} of 2</span></h2><p class="sub">${p}</p><div class="row"><button class="btn g" id="skip">Skip</button><span class="sp"></span><button class="btn" id="next">${step?'Start':'Next'}</button></div></div>`;
+  const done=()=>{store.set(SEEN,1);host()};
+  $('#next').onclick=()=>step?done():onboarding(1);
+  $('#skip').onclick=done;
+}
+
+function host(notice=''){
+  const q=store.get(KEY)||fresh();
+  const people=()=>[{n:q.h.trim()||'You',d:q.d},...q.r];
+  $('#app').innerHTML=`<div class="hero"><h1>Find a date your friends can make</h1><p>Tap your days. Send one link. Done.</p><p role="status">${esc(notice)}</p></div>
+  <div class="card"><label>What's the plan<input type="text" id="t" maxlength="80" placeholder="Anna's birthday dinner"></label><label>Your name<input type="text" id="h" maxlength="40" autocomplete="given-name"></label><p class="sub" style="margin:0">Tap the days you can do</p><div id="cal"></div><div class="err" id="err" role="alert"></div><button class="btn wide" id="send">Copy invite link</button><div id="out"></div></div>
+  <div class="card" id="res"></div><button class="btn g sm" id="new">Start a new poll</button>`;
+  $('#t').value=q.t;$('#h').value=q.h;
+  const draw=()=>{
+    $('#cal').innerHTML=calendar(q.s,q.d,q.r.length?people():null);
+    $('#res').innerHTML=q.r.length?results(q.s,people()):'<h2>No replies yet</h2><p class="sub" style="margin:0">When a friend sends a reply link, open it in this browser</p>';
+    onDays(i=>{toggle(q.d,i);store.set(KEY,q);$('#out').innerHTML='';draw()});
+  };
+  for(const k of ['t','h'])$('#'+k).oninput=e=>{q[k]=e.target.value;store.set(KEY,q);$('#out').innerHTML='';draw()};
+  $('#send').onclick=()=>{
+    const o={id:q.id,t:q.t.trim(),h:q.h.trim(),s:q.s,d:q.d};
+    const miss=!o.t?'Name your plan first':!o.h?'Add your name':!o.d.length?'Tap at least one day':'';
+    $('#err').textContent=miss;
+    if(!miss){store.set(KEY,q);share(linkTo('p',o))}
+  };
+  $('#new').onclick=()=>{if(confirm('Delete this poll and all replies?')){store.set(KEY,fresh());host()}};
+  draw();
+}
+
+function friend(p){
+  let name='', mine=[], done=false;
+  $('#app').innerHTML=`<div class="hero"><h1>${esc(p.t)}</h1><p>${esc(p.h)} asks which days you can do. No account needed</p></div>
+  <div class="card"><label>Your name<input type="text" id="n" maxlength="40" autocomplete="given-name"></label><p class="sub" style="margin:0">Tap the days you can do</p><div id="cal"></div><div class="err" id="err" role="alert"></div><button class="btn wide" id="send">Done</button><div id="out"></div></div><div class="card" id="res" hidden></div>`;
+  const people=()=>[{n:p.h,d:p.d},...(done?[{n:name.trim(),d:mine}]:[])];
+  const draw=()=>{
+    $('#cal').innerHTML=calendar(p.s,mine,people());
+    $('#res').hidden=!done;$('#res').innerHTML=done?results(p.s,people()):'';
+    onDays(i=>{toggle(mine,i);reset()});
+  };
+  const reset=()=>{done=false;$('#out').innerHTML='';draw()};
+  $('#n').oninput=e=>{name=e.target.value;reset()};
+  $('#send').onclick=()=>{
+    const miss=!name.trim()?'Add your name':same(name,p.h)?`${p.h} is the host. Use a different name`:!mine.length?'Tap at least one day':'';
+    $('#err').textContent=miss;
+    if(miss)return;
+    done=true;draw();
+    share(linkTo('r',{id:p.id,n:name.trim(),d:mine})).then(()=>$('#msg').textContent+=` so ${p.h} gets your days`);
+  };
+  draw();
+}
+
+function route(){
+  const m=location.hash.match(/^#([pr])=(.+)$/), o=m&&unpack(m[2]);
+  if(m&&m[1]=='p'&&okInvite(o))return friend(o);
+  let notice=m?'That link is broken or incomplete. Ask for it again':'';
+  if(m){
+    history.replaceState(null,'',location.pathname+location.search);
+    if(m[1]=='r'&&okReply(o)){
+      const q=store.get(KEY);
+      if(q&&q.id==o.id&&!same(o.n,q.h)){q.r=merge(q.r,o);store.set(KEY,q);notice=`Added ${o.n.trim()}'s days`}
+      else notice="This reply doesn't match the poll in this browser. Open it where you created the poll";
+    }
+  }
+  if(!m&&!store.get(SEEN)&&!store.get(KEY))return onboarding(0);
+  host(notice);
+}
+
+function selfTest(){
+  const check=(c,m)=>{if(!c)throw Error('self-test: '+m)};
+  const t=tally([{n:'A',d:[1,2]},{n:'B',d:[2,3]},{n:'C',d:[3]}]);
+  check(t.best.join()=='2,3','ties');
+  check(!tally([{n:'A',d:[1]}]).best.length,'one person is no match');
+  check(merge([{n:'Lena',d:[1]}],{n:' lena ',d:[2,2]}).map(x=>x.d.join()).join('|')=='2','replace by name');
+  check(!okReply({id:'x',n:'a',d:[99]})&&!okReply({id:'x',n:'',d:[1]})&&!okInvite(null),'reject bad links');
+  check(unpack(pack({n:'Zoë #&"'})).n=='Zoë #&"'&&unpack('%')===null,'round trip');
+  check(esc('<img onerror=1>').indexOf('<')<0,'escape');
+  return 'ok';
+}
+selfTest();
+addEventListener('hashchange',route);
+route();
 </script>
 </body>
 </html>
