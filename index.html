@@ -142,10 +142,26 @@ function onboarding(step){
 // shortcut: ntfy.sh keeps messages about 12 hours, move to a database if polls must wait longer.
 const RELAY='https://ntfy.sh/huddle-';
 let stream;
-function listen(q,onReply){
+// The host's latest plan, so friends see changes without a new link.
+let timer;
+function publish(q){
+  clearTimeout(timer);
+  timer=setTimeout(async()=>{
+    const o={host:1,id:q.id,t:q.t.trim(),h:q.h.trim(),d:q.d}, k=JSON.stringify(o);
+    if(!(q.shared||q.r.length)||!okInvite({...o,s:q.s}))return;
+    // unchanged and still held by the relay: do not spend the daily message limit
+    if(q.pub&&q.pub.k==k&&Date.now()-q.pub.at<6*3600e3)return;
+    try{
+      const res=await fetch(RELAY+encodeURIComponent(q.id),{method:'POST',body:k});
+      if(res.ok&&store.get(KEY)?.id==q.id){q.pub={k,at:Date.now()};store.set(KEY,q)}
+    }catch{}
+  },1500);
+}
+function listen(q,onReply,onHost){
   stream=new EventSource(RELAY+encodeURIComponent(q.id)+'/sse?since=all');
   stream.onmessage=e=>{
     let o;try{o=JSON.parse(JSON.parse(e.data).message)}catch{return}
+    if(o&&o.host){if(o.id==q.id)onHost?.(o);return}
     if(!okReply(o)||o.id!=q.id||same(o.n,q.h))return;
     const next=merge(q.r,o), key=r=>JSON.stringify(r.map(x=>[x.n,x.d]).sort());
     if(key(next)!=key(q.r)){q.r=next;onReply(o.n.trim())}
@@ -157,25 +173,26 @@ function host(notice=''){
   store.set(KEY,q);
   const people=()=>[{n:q.h.trim()||'You',d:q.d},...q.r];
   $('#app').innerHTML=`<div class="hero"><h1>Find a date your friends can make</h1><p>Tap your days. Send one link. Done.</p><p role="status">${esc(notice)}</p></div>
-  <div class="card"><label>What's the plan<input type="text" id="t" maxlength="80" placeholder="Anna's birthday dinner"></label><label>Your name<input type="text" id="h" maxlength="40" autocomplete="given-name"></label><p class="sub" style="margin:0">Tap the days you can do</p><div id="cal"></div><div class="err" id="err" role="alert"></div><button class="btn wide" id="send">Copy invite link</button><div id="out"></div></div>
+  <div class="card"><label>What's the plan<input type="text" id="t" maxlength="80" placeholder="Anna's birthday dinner"></label><label>Your name<input type="text" id="h" maxlength="40" autocomplete="given-name"></label><p class="sub" style="margin:0">Tap the days you can do</p><div id="cal"></div><div class="err" id="err" role="alert"></div><button class="btn wide" id="send">Copy invite link</button><div id="out"></div><p class="tiny" style="margin:10px 0 0">After sharing, your changes reach friends live through the public service ntfy.sh</p></div>
   <div class="card" id="res"></div><button class="btn g sm" id="new">Start a new poll</button>`;
   $('#t').value=q.t;$('#h').value=q.h;
   const draw=()=>{
     $('#cal').innerHTML=calendar(q.s,q.d,q.r.length?people():null);
     $('#res').innerHTML=q.r.length?results(q.s,people(),q.t):'<h2>No replies yet</h2><p class="sub" style="margin:0">Replies appear here by themselves. Open this page within 12 hours of a reply</p>';
-    onDays(i=>{toggle(q.d,i);store.set(KEY,q);$('#out').innerHTML='';draw()});
+    onDays(i=>{toggle(q.d,i);store.set(KEY,q);$('#out').innerHTML='';draw();publish(q)});
   };
-  for(const k of ['t','h'])$('#'+k).oninput=e=>{q[k]=e.target.value;store.set(KEY,q);$('#out').innerHTML='';draw()};
+  for(const k of ['t','h'])$('#'+k).oninput=e=>{q[k]=e.target.value;store.set(KEY,q);$('#out').innerHTML='';draw();publish(q)};
   $('#send').onclick=()=>{
     const o={id:q.id,t:q.t.trim(),h:q.h.trim(),s:q.s,d:q.d};
     const miss=!o.t?'Name your plan first':!o.h?'Add your name':!o.d.length?'Tap at least one day':'';
     $('#err').textContent=miss;
-    if(!miss){store.set(KEY,q);share(linkTo('p',o))}
+    if(!miss){q.shared=true;store.set(KEY,q);publish(q);share(linkTo('p',o))}
   };
   $('#new').onclick=()=>{if(confirm('Delete this poll and all replies?')){stream.close();store.set(KEY,fresh());host()}};
   draw();
   // A reload replays old messages, so only the final state is stored and shown.
   listen(q,n=>{store.set(KEY,q);$('[role=status]').textContent=`${n} replied`;draw()});
+  publish(q);
 }
 
 function friend(p){
@@ -214,7 +231,11 @@ function friend(p){
   };
   if(locked)lock();
   draw();
-  listen(others,draw);
+  listen(others,draw,o=>{
+    if(!okInvite({...o,s:p.s}))return;
+    Object.assign(p,{t:o.t,h:o.h,d:o.d});others.h=p.h;
+    $('h1').textContent=p.t;$('.hero p').textContent=`${p.h} asks which days you can do. No account needed`;draw();
+  });
 }
 
 function route(){
