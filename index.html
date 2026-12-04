@@ -61,6 +61,10 @@ input[aria-invalid=true]{border-color:var(--bad)}input[aria-invalid=true]:focus-
 .end{justify-content:flex-end}
 dialog{width:min(92vw,400px);padding:20px;border:1px solid var(--line);border-radius:14px;background:var(--card);color:var(--fg);box-shadow:0 10px 30px rgb(0 0 0 / 25%)}
 dialog::backdrop{background:rgb(0 0 0 / 50%)}
+.qr{display:grid;justify-items:center;gap:8px;margin:12px 0 0;padding:16px;border:1px solid var(--line);border-radius:12px;background:var(--secondary)}
+.qr svg{width:min(100%,260px);height:auto;border-radius:8px}
+.cam{width:100%;aspect-ratio:1;object-fit:cover;border-radius:8px;background:#000;margin-bottom:8px}
+header .sm+.sm{margin-left:0}
 .js-off{padding:24px 16px;text-align:center}
 @media (max-width:480px){.rank{grid-template-columns:1fr auto}.rank .faces{grid-column:1/-1;order:3}main{padding-top:16px}.card{padding:16px}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
@@ -73,7 +77,7 @@ document.documentElement.classList.toggle('dark',th?th=='dark':matchMedia('(pref
 </script>
 </head>
 <body>
-<header><span class="logo">huddle ✦</span><span class="sp"></span><button type="button" class="btn p2 sm" id="theme"></button></header>
+<header><span class="logo">huddle ✦</span><span class="sp"></span><button type="button" class="btn p2 sm" id="scan" aria-label="Scan a QR code">📷 Scan</button><button type="button" class="btn p2 sm" id="theme"></button></header>
 <main id="app"><p class="js-off">Huddle needs JavaScript to run.</p></main>
 <script>
 const N=14, KEY='huddle.poll', SEEN='huddle.onboarded';
@@ -137,9 +141,91 @@ function results(start,people,title){
   const add=t.best.map(i=>calButton(title.trim()||'Huddle plan',start,i)).join('');
   return `<h2 aria-live="polite">${head}</h2>${add?`<div class="row" style="margin-bottom:14px">${add}</div>`:''}${dates?'<h3>Top dates</h3>'+dates:''}<h3 style="margin-top:18px">Who can make it</h3>${who}`;
 }
+// QR codes: a small encoder (byte mode, error correction L, versions 1 to 20) so there is nothing to download.
+// Layout, tables and masks follow ISO/IEC 18004.
+const QR=(()=>{
+  // per version: [check bytes per block, blocks, data bytes, blocks, data bytes]
+  const TAB=[[7,1,19,0,0],[10,1,34,0,0],[15,1,55,0,0],[20,1,80,0,0],[26,1,108,0,0],[18,2,68,0,0],[20,2,78,0,0],[24,2,97,0,0],[30,2,116,0,0],[18,2,68,2,69],[20,4,81,0,0],[24,2,92,2,93],[26,4,107,0,0],[30,3,115,1,116],[22,5,87,1,88],[24,5,98,1,99],[28,1,107,5,108],[30,5,120,1,121],[28,3,113,4,114],[28,3,107,5,108]];
+  const AL=[[],[6,18],[6,22],[6,26],[6,30],[6,34],[6,22,38],[6,24,42],[6,26,46],[6,28,50],[6,30,54],[6,32,58],[6,34,62],[6,26,46,66],[6,26,48,70],[6,26,50,74],[6,30,54,78],[6,30,56,82],[6,30,58,86],[6,34,62,90]];
+  const EXP=[],LOG=[];for(let i=0,x=1;i<255;i++){EXP[i]=x;LOG[x]=i;x<<=1;if(x&256)x^=0x11d}
+  const mul=(a,b)=>a&&b?EXP[(LOG[a]+LOG[b])%255]:0;
+  const gen=n=>{let g=[1];for(let i=0;i<n;i++){const h=Array(g.length+1).fill(0);g.forEach((c,j)=>{h[j]^=c;h[j+1]^=mul(c,EXP[i])});g=h}return g};
+  const check=(d,n)=>{const g=gen(n).slice(1),r=Array(n).fill(0);for(const b of d){const k=b^r.shift();r.push(0);g.forEach((c,i)=>r[i]^=mul(c,k))}return r};
+  const MASK=[(x,y)=>(x+y)%2==0,(x,y)=>y%2==0,(x,y)=>x%3==0,(x,y)=>(x+y)%3==0,(x,y)=>(Math.floor(x/3)+Math.floor(y/2))%2==0,(x,y)=>x*y%2+x*y%3==0,(x,y)=>(x*y%2+x*y%3)%2==0,(x,y)=>((x+y)%2+x*y%3)%2==0];
+  function penalty(m){
+    const n=m.length,rows=m.map(r=>r.map(Number).join('')),cols=m.map((_,x)=>m.map(r=>+r[x]).join('')),all=[...rows,...cols];
+    let p=0;
+    for(const l of all){for(const run of l.match(/0+|1+/g))if(run.length>=5)p+=run.length-2;p+=40*((l.match(/(?=10111010000|00001011101)/g)||[]).length)}
+    for(let y=0;y<n-1;y++)for(let x=0;x<n-1;x++)if(m[y][x]==m[y][x+1]&&m[y][x]==m[y+1][x]&&m[y][x]==m[y+1][x+1])p+=3;
+    const dark=rows.join('').split('1').length-1;
+    return p+10*Math.floor(Math.abs(dark*20-n*n*10)/(n*n));
+  }
+  return function(text){
+    const bytes=[...new TextEncoder().encode(text)];
+    let v=1,T;
+    for(;v<=20;v++){T=TAB[v-1];if(4+(v<10?8:16)+bytes.length*8<=(T[1]*T[2]+T[3]*T[4])*8)break}
+    if(v>20)return null;
+    const cap=T[1]*T[2]+T[3]*T[4], bits=[], put=(x,n)=>{for(let i=n-1;i>=0;i--)bits.push(x>>i&1)};
+    put(4,4);put(bytes.length,v<10?8:16);bytes.forEach(b=>put(b,8));
+    put(0,Math.min(4,cap*8-bits.length));while(bits.length%8)bits.push(0);
+    const data=[];for(let i=0;i<bits.length;i+=8)data.push(parseInt(bits.slice(i,i+8).join(''),2));
+    for(let pad=0xEC;data.length<cap;pad^=0xFD)data.push(pad);
+    const blocks=[];let o=0;
+    for(let k=0;k<T[1]+T[3];k++){const n=k<T[1]?T[2]:T[4];blocks.push(data.slice(o,o+n));o+=n}
+    const ecs=blocks.map(b=>check(b,T[0])), out=[];
+    for(let i=0;i<Math.max(T[2],T[4]);i++)blocks.forEach(b=>i<b.length&&out.push(b[i]));
+    for(let i=0;i<T[0];i++)ecs.forEach(e=>out.push(e[i]));
+    const size=17+4*v;
+    const build=mask=>{
+      const m=Array.from({length:size},()=>Array(size).fill(false)), f=Array.from({length:size},()=>Array(size).fill(false));
+      const set=(x,y,d)=>{m[y][x]=d;f[y][x]=true};
+      for(let i=0;i<size;i++){set(6,i,i%2==0);set(i,6,i%2==0)}
+      for(const [cx,cy] of [[3,3],[size-4,3],[3,size-4]])for(let dy=-4;dy<=4;dy++)for(let dx=-4;dx<=4;dx++){
+        const x=cx+dx,y=cy+dy,d=Math.max(Math.abs(dx),Math.abs(dy));
+        if(x>=0&&y>=0&&x<size&&y<size)set(x,y,d!=2&&d!=4);
+      }
+      const a=AL[v-1],last=a.length-1;
+      a.forEach((cx,i)=>a.forEach((cy,j)=>{
+        if((i==0&&j==0)||(i==0&&j==last)||(i==last&&j==0))return;
+        for(let dy=-2;dy<=2;dy++)for(let dx=-2;dx<=2;dx++)set(cx+dx,cy+dy,Math.max(Math.abs(dx),Math.abs(dy))!=1);
+      }));
+      const fd=(1<<3)|mask;let fr=fd;for(let i=0;i<10;i++)fr=(fr<<1)^((fr>>9)*0x537);
+      const fb=((fd<<10)|fr)^0x5412, b=i=>(fb>>i&1)==1;
+      for(let i=0;i<=5;i++)set(8,i,b(i));set(8,7,b(6));set(8,8,b(7));set(7,8,b(8));for(let i=9;i<15;i++)set(14-i,8,b(i));
+      for(let i=0;i<8;i++)set(size-1-i,8,b(i));for(let i=8;i<15;i++)set(8,size-15+i,b(i));set(8,size-8,true);
+      if(v>=7){
+        let vr=v;for(let i=0;i<12;i++)vr=(vr<<1)^((vr>>11)*0x1F25);
+        const vb=(v<<12)|vr;
+        for(let i=0;i<18;i++){const bit=(vb>>i&1)==1,x=size-11+i%3,y=Math.floor(i/3);set(x,y,bit);set(y,x,bit)}
+      }
+      let i=0;
+      for(let right=size-1;right>=1;right-=2){
+        if(right==6)right=5;
+        for(let vert=0;vert<size;vert++)for(let j=0;j<2;j++){
+          const x=right-j,y=((right+1)&2)==0?size-1-vert:vert;
+          if(!f[y][x]&&i<out.length*8){m[y][x]=(out[i>>3]>>(7-(i&7))&1)==1;i++}
+        }
+      }
+      for(let y=0;y<size;y++)for(let x=0;x<size;x++)if(!f[y][x]&&MASK[mask](x,y))m[y][x]=!m[y][x];
+      return m;
+    };
+    let best,score=1/0;
+    for(let k=0;k<8;k++){const m=build(k),p=penalty(m);if(p<score){score=p;best=m}}
+    return best;
+  };
+})();
+// The code needs a light quiet zone of 4 modules, so it stays dark on white in both themes.
+function qrSvg(text){
+  const m=QR(text);if(!m)return '';
+  const n=m.length+8;let d='';
+  m.forEach((row,y)=>row.forEach((on,x)=>{if(on)d+=`M${x+4} ${y+4}h1v1h-1z`}));
+  return `<svg viewBox="0 0 ${n} ${n}" role="img" aria-label="QR code with the invite link" shape-rendering="crispEdges"><rect width="${n}" height="${n}" fill="#fff"/><path d="${d}" fill="#000"/></svg>`;
+}
 async function share(url){
   $('#out').innerHTML=`<div class="copyrow" style="margin-top:10px"><label><span id="msg">Copy this link and send it in your group chat</span><input type="text" id="url" readonly></label><button type="button" class="btn p2" id="copy">Copy</button></div>`;
   $('#url').value=url;$('#url').select();
+  const svg=qrSvg(url);
+  if(svg)$('#out').insertAdjacentHTML('beforeend',`<figure class="qr">${svg}<figcaption class="tiny">Or let friends scan this with their phone camera</figcaption></figure>`);
   const copy=async()=>{try{await navigator.clipboard.writeText(url);$('#msg').textContent='Link copied. Paste it in your group chat';$('#copy').textContent='Copied';return 1}catch{$('#url').select()}};
   $('#copy').onclick=copy;copy();
 }
@@ -167,6 +253,34 @@ function toggle(arr,i){const k=arr.indexOf(i);k<0?arr.push(i):arr.splice(k,1)}
 // Re-render replaces the buttons, so put keyboard focus back on the tapped day.
 function onDays(fn){document.querySelectorAll('.day').forEach(b=>b.onclick=()=>{const i=+b.dataset.i;fn(i);$(`.day[data-i="${i}"]`).focus()})}
 
+// Camera shortcut. Browsers with BarcodeDetector scan in place; the rest are pointed at the phone's camera app.
+async function scan(){
+  const can='BarcodeDetector' in window&&navigator.mediaDevices?.getUserMedia;
+  const d=document.createElement('dialog');
+  d.innerHTML=can
+    ?'<h2>Scan a QR code</h2><video class="cam" playsinline muted></video><p class="sub" id="scanmsg" role="status">Point the camera at a Huddle QR code</p><div class="row end"><button class="btn p2" id="x">Close</button></div>'
+    :'<h2>Scan a QR code</h2><p class="sub">Open your phone camera app and point it at the QR code. Tap the link that shows up and the poll opens here.</p><div class="row end"><button class="btn" id="x">Got it</button></div>';
+  let stream,tick;
+  d.onclose=()=>{clearInterval(tick);stream?.getTracks().forEach(t=>t.stop());d.remove()};
+  d.onclick=e=>{if(e.target==d)d.close()};
+  document.body.append(d);d.showModal();
+  d.querySelector('#x').onclick=()=>d.close();
+  if(!can)return;
+  try{
+    stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}});
+    const v=d.querySelector('video');v.srcObject=stream;await v.play();
+    const det=new BarcodeDetector({formats:['qr_code']});
+    tick=setInterval(async()=>{
+      try{
+        for(const c of await det.detect(v)){
+          const raw=c.rawValue, h=raw.indexOf('#');
+          if(h>0&&raw.slice(0,h)==location.href.split('#')[0]&&/^#[pr]=/.test(raw.slice(h))){d.close();location.hash=raw.slice(h);return}
+          d.querySelector('#scanmsg').textContent='That code is not a Huddle poll. Try another';
+        }
+      }catch{}
+    },300);
+  }catch{d.querySelector('#scanmsg').textContent='The camera is blocked. Allow camera access, or use your phone camera app instead'}
+}
 function onboarding(step){
   const [h,p]=[['Pick the days you can do','Name your plan and tap your free days in the next two weeks'],['Send one link','Friends tap their days without an account. Their replies appear on your page by themselves']][step];
   $('#app').innerHTML=`<div class="card"><div class="steps"><i class="on"></i><i class="${step?'on':''}"></i></div><h2>${h} <span class="tiny">step ${step+1} of 2</span></h2><p class="sub">${p}</p><div class="row"><button class="btn g" id="skip">Skip</button><span class="sp"></span><button class="btn" id="next">${step?'Start':'Next'}</button></div></div>`;
@@ -309,11 +423,14 @@ function selfTest(){
   check(JSON.stringify(runs([6,1,3,2]))=='[[1,3],[6,6]]','ranges');
   const c=ics('A, b;','2026-12-31',0);
   check(c.includes('DTSTART;VALUE=DATE:20261231')&&c.includes('DTEND;VALUE=DATE:20270101')&&c.includes('SUMMARY:A\\, b\\;'),'calendar');
+  const q=QR('https://example.com/#p=x');
+  check(q&&q.length==25&&q[0][0]&&!QR('x'.repeat(900)),'qr size');
   return 'ok';
 }
 selfTest();
 const root=document.documentElement,label=()=>$('#theme').textContent=root.classList.contains('dark')?'☀️ Light':'🌙 Dark';
 $('#theme').onclick=()=>{const dark=root.classList.toggle('dark');try{localStorage.setItem('huddle.theme',dark?'dark':'light')}catch{}label()};
+$('#scan').onclick=scan;
 label();
 addEventListener('hashchange',route);
 route();
