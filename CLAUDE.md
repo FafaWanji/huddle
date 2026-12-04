@@ -20,6 +20,7 @@ Guidance for working on Huddle, a single-file scheduling poll app. See `README.m
 - Logic: `tally`, `merge` (replace by case-insensitive name), `runs`, `ics`.
 - Views: `onboarding`, `host`, `friend`, `results`, `route` (hash router: `#p=` invite, `#r=` reply).
 - Helpers: `fail(msg,id)` shows a validation error, sets `aria-invalid` and focuses the field; `ask()` is a promise-based `<dialog>` confirm (use instead of `confirm()`).
+- QR: `QR()` is a dependency-free encoder (byte mode, ECC L, versions 1-20), `qrSvg()` renders it (always dark on white), `scan()` is the camera dialog. `share()` shows the QR under the link. Keep it dependency-free; verify codes decode (e.g. OpenCV `QRCodeDetector`) after touching it.
 - Sync: `publish` / `listen` over the ntfy.sh relay (`RELAY`), with SSE.
 
 ## Conventions
