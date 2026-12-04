@@ -4,6 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Huddle: find a date your friends can make</title>
+<meta name="description" content="Pick the days you are free, send one link, and see which date works for most of your friends. No account needed.">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#0a0a0a" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23171717'/%3E%3Ctext x='16' y='23' font-size='20' text-anchor='middle' fill='white'%3E%E2%9C%A6%3C/text%3E%3C/svg%3E">
 <!-- UI cleaned up following unslop by Damir Sokolovsky (https://heydamir.design/unslop), CC BY 4.0 -->
 <style>
 /* theme tokens and component shapes follow shadcn/ui (neutral), written as plain CSS */
@@ -46,6 +49,21 @@ input[readonly]{background:var(--secondary)}
 .tag{display:inline-block;background:var(--secondary);border-radius:6px;padding:2px 8px;font-size:12px;font-weight:500;margin:4px 4px 0 0}
 .err{color:var(--bad);margin:10px 0 0}.err:empty{display:none}
 #out{font-size:13px;margin-top:8px}
+.btn,.day,input{transition:background-color .15s,border-color .15s,box-shadow .15s,opacity .15s}
+.btn:active{transform:translateY(1px)}
+.btn:disabled{opacity:.5;pointer-events:none}
+.btn.bad{background:var(--bad);color:#fff}
+input:focus-visible{outline:0;border-color:var(--ring);box-shadow:0 0 0 3px color-mix(in oklab,var(--ring) 35%,transparent)}
+input[aria-invalid=true]{border-color:var(--bad)}input[aria-invalid=true]:focus-visible{box-shadow:0 0 0 3px color-mix(in oklab,var(--bad) 30%,transparent)}
+.day:active{transform:scale(.97)}
+.day.best::after{content:"Best";display:block;font-size:10px;font-weight:600;color:var(--best)}.day.sel.best::after{color:var(--on-primary)}
+.copyrow{display:flex;gap:8px;align-items:flex-end}.copyrow label{flex:1;margin:0;min-width:0}
+.end{justify-content:flex-end}
+dialog{width:min(92vw,400px);padding:20px;border:1px solid var(--line);border-radius:14px;background:var(--card);color:var(--fg);box-shadow:0 10px 30px rgb(0 0 0 / 25%)}
+dialog::backdrop{background:rgb(0 0 0 / 50%)}
+.js-off{padding:24px 16px;text-align:center}
+@media (max-width:480px){.rank{grid-template-columns:1fr auto}.rank .faces{grid-column:1/-1;order:3}main{padding-top:16px}.card{padding:16px}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
 :focus-visible{outline:2px solid var(--ring);outline-offset:2px}
 </style>
 <script>
@@ -56,7 +74,7 @@ document.documentElement.classList.toggle('dark',th?th=='dark':matchMedia('(pref
 </head>
 <body>
 <header><span class="logo">huddle ✦</span><span class="sp"></span><button type="button" class="btn p2 sm" id="theme"></button></header>
-<main id="app"></main>
+<main id="app"><p class="js-off">Huddle needs JavaScript to run.</p></main>
 <script>
 const N=14, KEY='huddle.poll', SEEN='huddle.onboarded';
 const $=s=>document.querySelector(s);
@@ -95,7 +113,7 @@ function calendar(start,mine,people){
 }
 // The original app's friends keep their emoji; everyone else gets an initial.
 const FACES={lena:'🦊',marco:'🍕',priya:'🌸',jonas:'🎸',sofia:'☀️',tom:'🐢',aiko:'🍜',nils:'🚲'};
-const COL=['#ff5a5f','#7c5cff','#12b886','#f59f00','#339af0','#e64980','#20c997','#845ef7','#fd7e14'];
+const COL=['#e03131','#6741d9','#0b7a5a','#b45309','#1c7ed6','#c2255c','#0f766e','#5f3dc4','#c2410c'];
 const avatar=(n,i)=>`<span class="av s" style="background:${COL[i%9]}" aria-hidden="true">${esc(FACES[n.trim().toLowerCase()]||[...n.trim()][0].toUpperCase())}</span>`;
 // [1,2,3,6] becomes [[1,3],[6,6]]
 function runs(d){
@@ -120,12 +138,31 @@ function results(start,people,title){
   return `<h2 aria-live="polite">${head}</h2>${add?`<div class="row" style="margin-bottom:14px">${add}</div>`:''}${dates?'<h3>Top dates</h3>'+dates:''}<h3 style="margin-top:18px">Who can make it</h3>${who}`;
 }
 async function share(url){
-  $('#out').innerHTML=`<label style="margin-top:10px"><span id="msg">Copy this link and send it in your group chat</span><input type="text" id="url" readonly></label>`;
+  $('#out').innerHTML=`<div class="copyrow" style="margin-top:10px"><label><span id="msg">Copy this link and send it in your group chat</span><input type="text" id="url" readonly></label><button type="button" class="btn p2" id="copy">Copy</button></div>`;
   $('#url').value=url;$('#url').select();
-  try{await navigator.clipboard.writeText(url);$('#msg').textContent='Link copied. Paste it in your group chat'}catch{}
+  const copy=async()=>{try{await navigator.clipboard.writeText(url);$('#msg').textContent='Link copied. Paste it in your group chat';$('#copy').textContent='Copied';return 1}catch{$('#url').select()}};
+  $('#copy').onclick=copy;copy();
 }
 const linkTo=(k,o)=>location.href.split('#')[0]+'#'+k+'='+pack(o);
 const fresh=()=>({id:[...crypto.getRandomValues(new Uint8Array(12))].map(b=>b.toString(16).padStart(2,'0')).join(''),t:'',h:'',s:iso(new Date()),d:[],r:[]});
+// Show an error, mark the field and move focus to it so keyboard and screen reader users land on the problem.
+function fail(miss,id){
+  $('#err').textContent=miss;
+  document.querySelectorAll('input').forEach(e=>e.removeAttribute('aria-invalid'));
+  if(!miss)return;
+  const el=id=='days'?$('.day'):$('#'+id);
+  el.setAttribute('aria-invalid','true');el.focus();
+}
+function ask(title,text,ok){
+  return new Promise(res=>{
+    const d=document.createElement('dialog');
+    d.innerHTML=`<h2>${title}</h2><p class="sub">${text}</p><div class="row end"><button class="btn p2" value="no" autofocus>Cancel</button><button class="btn bad" value="yes">${ok}</button></div>`;
+    d.onclose=()=>{d.remove();res(d.returnValue=='yes')};
+    d.onclick=e=>{if(e.target==d)d.close('no')};
+    d.querySelectorAll('button').forEach(b=>b.onclick=()=>d.close(b.value));
+    document.body.append(d);d.showModal();
+  });
+}
 function toggle(arr,i){const k=arr.indexOf(i);k<0?arr.push(i):arr.splice(k,1)}
 // Re-render replaces the buttons, so put keyboard focus back on the tapped day.
 function onDays(fn){document.querySelectorAll('.day').forEach(b=>b.onclick=()=>{const i=+b.dataset.i;fn(i);$(`.day[data-i="${i}"]`).focus()})}
@@ -173,7 +210,7 @@ function host(notice=''){
   store.set(KEY,q);
   const people=()=>[{n:q.h.trim()||'You',d:q.d},...q.r];
   $('#app').innerHTML=`<div class="hero"><h1>Find a date your friends can make</h1><p>Tap your days. Send one link. Done.</p><p role="status">${esc(notice)}</p></div>
-  <div class="card"><label>What's the plan<input type="text" id="t" maxlength="80" placeholder="Anna's birthday dinner"></label><label>Your name<input type="text" id="h" maxlength="40" autocomplete="given-name"></label><p class="sub" style="margin:0">Tap the days you can do</p><div id="cal"></div><div class="err" id="err" role="alert"></div><button class="btn wide" id="send">Copy invite link</button><div id="out"></div><p class="tiny" style="margin:10px 0 0">After sharing, your changes reach friends live through the public service ntfy.sh</p></div>
+  <div class="card"><label>What's the plan<input type="text" id="t" maxlength="80" aria-describedby="err" placeholder="Anna's birthday dinner"></label><label>Your name<input type="text" id="h" maxlength="40" aria-describedby="err" autocomplete="given-name"></label><p class="sub" style="margin:0">Tap the days you can do</p><div id="cal"></div><div class="err" id="err" role="alert"></div><button class="btn wide" id="send">Copy invite link</button><div id="out"></div><p class="tiny" style="margin:10px 0 0">After sharing, your changes reach friends live through the public service ntfy.sh</p></div>
   <div class="card" id="res"></div><button class="btn g sm" id="new">Start a new poll</button>`;
   $('#t').value=q.t;$('#h').value=q.h;
   const draw=()=>{
@@ -185,10 +222,10 @@ function host(notice=''){
   $('#send').onclick=()=>{
     const o={id:q.id,t:q.t.trim(),h:q.h.trim(),s:q.s,d:q.d};
     const miss=!o.t?'Name your plan first':!o.h?'Add your name':!o.d.length?'Tap at least one day':'';
-    $('#err').textContent=miss;
+    fail(miss,!o.t?'t':!o.h?'h':'days');
     if(!miss){q.shared=true;store.set(KEY,q);publish(q);share(linkTo('p',o))}
   };
-  $('#new').onclick=()=>{if(confirm('Delete this poll and all replies?')){stream.close();store.set(KEY,fresh());host()}};
+  $('#new').onclick=async()=>{if(await ask('Delete this poll?','This removes your plan and every reply from this browser. It cannot be undone.','Delete poll')){stream.close();store.set(KEY,fresh());host()}};
   draw();
   // A reload replays old messages, so only the final state is stored and shown.
   listen(q,n=>{store.set(KEY,q);$('[role=status]').textContent=`${n} replied`;draw()});
@@ -198,9 +235,10 @@ function host(notice=''){
 function friend(p){
   // shortcut: one name per browser only; private windows get round it, real identity needs a server with logins.
   const ME='huddle.me.'+p.id, saved=store.get(ME), locked=!!(saved&&okReply({id:p.id,...saved}));
+  document.title=p.t+' · Huddle';
   let name=locked?saved.n:'', mine=locked?[...saved.d]:[], done=locked;
   $('#app').innerHTML=`<div class="hero"><h1>${esc(p.t)}</h1><p>${esc(p.h)} asks which days you can do. No account needed</p></div>
-  <div class="card"><label><span id="nl">Your name</span><input type="text" id="n" maxlength="40" autocomplete="given-name"></label><p class="sub" style="margin:0">Tap the days you can do</p><div id="cal"></div><div class="err" id="err" role="alert"></div><button class="btn wide" id="send">Done</button><div id="out" role="status"></div><p class="sub" style="margin:10px 0 0;font-size:12px">Everyone with this link can see your name and days. They are sent through the public service ntfy.sh</p></div><div class="card" id="res" hidden></div>`;
+  <div class="card"><label><span id="nl">Your name</span><input type="text" id="n" maxlength="40" aria-describedby="err" autocomplete="given-name"></label><p class="sub" style="margin:0">Tap the days you can do</p><div id="cal"></div><div class="err" id="err" role="alert"></div><button class="btn wide" id="send">Done</button><div id="out" role="status"></div><p class="sub" style="margin:10px 0 0;font-size:12px">Everyone with this link can see your name and days. They are sent through the public service ntfy.sh</p></div><div class="card" id="res" hidden></div>`;
   const others={id:p.id,h:p.h,r:[]};
   const people=()=>[{n:p.h,d:p.d},...others.r.filter(x=>!(done&&same(x.n,name))),...(done?[{n:name.trim(),d:mine}]:[])];
   const draw=()=>{
@@ -223,7 +261,7 @@ function friend(p){
   $('#n').oninput=e=>{name=e.target.value;reset()};
   $('#send').onclick=()=>{
     const miss=!name.trim()?'Add your name':same(name,p.h)?`${p.h} is the host. Use a different name`:!$('#n').readOnly&&others.r.some(x=>same(x.n,name))?'That name has already replied. Use a different name':!mine.length?'Tap at least one day':'';
-    $('#err').textContent=miss;
+    fail(miss,!name.trim()||same(name,p.h)||/name/.test(miss)?'n':'days');
     if(miss)return;
     store.set(ME,{n:name.trim(),d:mine});lock();
     done=true;draw();
@@ -234,7 +272,7 @@ function friend(p){
   listen(others,draw,o=>{
     if(!okInvite({...o,s:p.s}))return;
     Object.assign(p,{t:o.t,h:o.h,d:o.d});others.h=p.h;
-    $('h1').textContent=p.t;$('.hero p').textContent=`${p.h} asks which days you can do. No account needed`;draw();
+    $('h1').textContent=p.t;document.title=p.t+' · Huddle';$('.hero p').textContent=`${p.h} asks which days you can do. No account needed`;draw();
   });
 }
 
